@@ -1,0 +1,54 @@
+"""Step 4: PGD "make people vanish" attack on every evaluation image.
+
+Saves attacked images as PNG (lossless) in outputs/attacked/ and reports
+attacked recall. The partner's purification and the attacked sweep read them.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pandas as pd
+from tqdm import tqdm
+
+from src.attack import pgd_vanish
+from src.config import load_config, p
+from src.data import load_rgb, save_rgb, to_tensor, to_uint8
+from src.detector import Detector
+from src.evaluate import evaluate, save_results
+from src.metrics import summarise
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=None, help="attack only the first N images")
+    args = ap.parse_args()
+
+    cfg = load_config()
+    d, a = cfg["detector"], cfg["attack"]
+    det = Detector(str(p(d["weights"])), d["imgsz"], d["conf"], d["iou_nms"], d["device"])
+    boxes = pd.read_csv(p(cfg["paths"]["boxes_csv"]))
+    img_dir = p(cfg["paths"]["visdrone_val"]) / "images"
+    adv_dir = p(cfg["paths"]["outputs"]) / "attacked"
+
+    names = sorted(boxes["image"].unique())[: args.limit]
+    for name in tqdm(names, desc="PGD"):
+        out_path = adv_dir / f"{name}.png"
+        if out_path.exists():
+            continue  # resume after a job timeout
+        x = to_tensor(load_rgb(img_dir / f"{name}.jpg"), det.device)
+        x_adv = pgd_vanish(det.person_scores, x, a["eps"], a["alpha"], a["steps"], a["score_floor"])
+        save_rgb(out_path, to_uint8(x_adv))
+
+    boxes = boxes[boxes["image"].isin(names)]
+    res = evaluate(det, boxes, lambda n: load_rgb(adv_dir / f"{n}.png"), cfg["matching"], "attacked")
+    out = p(cfg["paths"]["outputs"]) / "attack"
+    save_results(res, out, "attacked")
+    table = summarise(res, by=("bucket", "altitude"))
+    table.to_csv(out / "attacked_recall.csv", index=False)
+    print(table.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

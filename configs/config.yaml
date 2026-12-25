@@ -1,0 +1,59 @@
+# Central settings for every script. Edit here, not inside the code.
+
+paths:
+  data_root: data
+  visdrone_val: data/VisDrone2019-DET-val          # has images/ and annotations/
+  ndft_meta: data/ndft_meta                        # extracted NDFT meta_data.tar.gz
+  weights_dir: weights
+  outputs: outputs
+  eval_list: outputs/eval_set.txt                  # images chosen for evaluation
+  boxes_csv: outputs/boxes.csv                     # one row per ground-truth person box
+
+detector:
+  weights: weights/yolov8m-visdrone/best.pt        # downloaded by scripts/download_data.sh
+  imgsz: 1280            # large input size so small people survive the resize
+  conf: 0.25             # confidence threshold used when counting detections
+  iou_nms: 0.45
+  device: cuda           # "cpu" for the smoke test
+
+data:
+  n_images: 200          # evaluation subset of VisDrone val
+  seed: 0
+  size_edges: [16, 32]   # buckets by box height in px: <16 small, 16-32 medium, >32 large
+
+matching:
+  small_px: 16           # boxes shorter than this count as tiny
+  iou_small: 0.3         # looser IoU for tiny boxes (state this in the report)
+  iou_default: 0.5
+
+ndft:
+  # Fill these in after running scripts/inspect_ndft.py (the file format is not documented).
+  file: null             # e.g. data/ndft_meta/meta_data/visdrone_val_meta.txt
+  delimiter: null        # null = any whitespace; "," for csv
+  name_col: 0            # column holding the image name
+  altitude_col: 1        # column holding the altitude label
+  has_header: false
+
+attack:                  # PGD "make people vanish"
+  eps: 0.0313725         # 8/255, L-infinity budget
+  alpha: 0.0039216       # 1/255 step size
+  steps: 20
+  score_floor: 0.05      # only push down person scores above this
+
+purify:                  # used by the attacked sweep (partner's purify())
+  t_stars: [0.05, 0.10, 0.15, 0.20, 0.30]   # fraction of the 1000 diffusion steps
+  tile: 256
+  overlap: 32
+
+diffusion:               # used by purify_fast (EOT)
+  repo_dir: third_party/guided-diffusion
+  ckpt: weights/256x256_diffusion_uncond.pt
+  use_fp16: false        # fp32 is safer when backpropagating
+
+eot:                     # adaptive attack through purification
+  n_images: 30
+  crop: 512              # attack a 512x512 crop around people to keep it affordable
+  t_star: 0.10
+  ddim_steps: 4          # short reverse process so gradients are affordable
+  n_samples: 4           # EOT samples per PGD step
+  steps: 20

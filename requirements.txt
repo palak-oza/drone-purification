@@ -1,0 +1,10 @@
+# torch / torchvision are installed by setup_env.sh from the CUDA-specific index.
+ultralytics>=8.2,<9        # YOLOv8 inference; if the checkpoint fails to load, try ultralytics==8.0.43 (model card)
+huggingface_hub>=0.20      # download the VisDrone YOLO checkpoint
+gdown>=5.0                 # download the NDFT meta-data from Google Drive
+numpy
+pandas
+opencv-python-headless
+pyyaml
+tqdm
+matplotlib
