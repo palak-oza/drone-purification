@@ -17,7 +17,7 @@ import torch
 from tqdm import tqdm
 
 from src.attack import eot_pgd, pgd_vanish
-from src.config import load_config, p
+from src.config import load_config, p, snapshot_run
 from src.data import load_rgb, to_tensor, to_uint8
 from src.detector import Detector
 from src.metrics import match_gt, summarise
@@ -63,13 +63,14 @@ def main():
 
         x = to_tensor(crop, det.device)
         x_pgd = pgd_vanish(det.person_scores, x, a["eps"], a["alpha"], a["steps"], a["score_floor"])
-        x_eot = eot_pgd(det.person_scores, purifier, x, a["eps"], a["alpha"], e["steps"],
+        gt = gt_df[["x1", "y1", "x2", "y2"]].to_numpy(np.float32)
+        purify_crop = lambda z: purifier(z, boxes=gt)   # only tiles with people, as in the sweeps
+        x_eot = eot_pgd(det.person_scores, purify_crop, x, a["eps"], a["alpha"], e["steps"],
                         e["n_samples"], a["score_floor"])
 
-        gt = gt_df[["x1", "y1", "x2", "y2"]].to_numpy(np.float32)
         for tag, xin in [("clean+purify", x), ("pgd+purify", x_pgd), ("eot+purify", x_eot)]:
             with torch.no_grad():
-                purified = to_uint8(purifier(xin))
+                purified = to_uint8(purify_crop(xin))
             found = match_gt(gt, det.predict(purified), cfg["matching"]["small_px"],
                              cfg["matching"]["iou_small"], cfg["matching"]["iou_default"])
             rows.append(gt_df.assign(found=found, condition=tag))
@@ -77,6 +78,7 @@ def main():
 
     res = pd.concat(rows, ignore_index=True)
     out = p(cfg["paths"]["outputs"]) / "eot"
+    snapshot_run(out)
     out.mkdir(parents=True, exist_ok=True)
     res.to_csv(out / "eot_per_box.csv", index=False)
     table = pd.concat([summarise(g, by=("bucket",)).assign(condition=c)

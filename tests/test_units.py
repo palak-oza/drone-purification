@@ -44,6 +44,15 @@ def test_tiling_gradients():
     assert torch.allclose(x.grad, torch.full_like(x, 2.0))
 
 
+def test_tiling_only_person_tiles():
+    x = torch.rand(1, 3, 600, 800)
+    boxes = np.array([[10, 10, 20, 30]], np.float32)   # one person near the top-left
+    y = tile_apply(x, lambda t: t * 0, 256, 32, boxes)
+    assert torch.all(y[:, :, :200, :200] == 0)          # purified region (inside the first tile)
+    assert torch.equal(y[:, :, 300:, 300:], x[:, :, 300:, 300:])  # far away: untouched
+    assert torch.equal(tile_apply(x, lambda t: t * 0, 256, 32, np.zeros((0, 4))), x)
+
+
 def test_schedule():
     abar = linear_alphas_cumprod("cpu")
     assert abar.shape == (1000,) and abar[0] > 0.999 and abar[-1] < 1e-3

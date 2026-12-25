@@ -17,7 +17,7 @@ detector:
   device: cuda           # "cpu" for the smoke test
 
 data:
-  n_images: 200          # evaluation subset of VisDrone val
+  n_images: 100          # evaluation subset of VisDrone val (keeps GPU time to a few hours)
   seed: 0
   size_edges: [16, 32]   # buckets by box height in px: <16 small, 16-32 medium, >32 large
 
@@ -40,10 +40,12 @@ attack:                  # PGD "make people vanish"
   steps: 20
   score_floor: 0.05      # only push down person scores above this
 
-purify:                  # used by the attacked sweep (partner's purify())
+purify:                  # used by the clean and attacked sweeps (partner's purify())
   t_stars: [0.05, 0.10, 0.15, 0.20, 0.30]   # fraction of the 1000 diffusion steps
+  ddim_steps: 20         # fixed short reverse schedule from t* to 0 (full schedule is far too slow)
   tile: 256
   overlap: 32
+  person_tiles_only: true  # purify only tiles that contain a person; other pixels stay as they are
 
 diffusion:               # used by purify_fast (EOT)
   repo_dir: third_party/guided-diffusion

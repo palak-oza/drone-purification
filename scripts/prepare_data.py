@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import load_config, p, REPO_ROOT
+from src.config import load_config, p, REPO_ROOT, snapshot_run
 from src.data import build_eval_set
 from src.ndft import load_altitude_map
 
@@ -29,6 +29,7 @@ def main():
     images = sorted(boxes["image"].unique())
     p(cfg["paths"]["eval_list"]).write_text("\n".join(images) + "\n")
 
+    snapshot_run(out.parent / "prepare")
     print(f"[prepare] {len(images)} images, {len(boxes)} person boxes -> {out}")
     print(boxes["bucket"].value_counts().to_string())
 

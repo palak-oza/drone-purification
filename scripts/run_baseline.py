@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd
 
-from src.config import load_config, p
+from src.config import load_config, p, snapshot_run
 from src.data import load_rgb
 from src.detector import Detector
 from src.evaluate import evaluate, save_results
@@ -22,6 +22,7 @@ def main():
 
     res = evaluate(det, boxes, lambda n: load_rgb(img_dir / f"{n}.jpg"), cfg["matching"], "clean")
     out = p(cfg["paths"]["outputs"]) / "baseline"
+    snapshot_run(out)
     save_results(res, out, "clean")
     table = summarise(res, by=("bucket", "altitude"))
     table.to_csv(out / "clean_recall.csv", index=False)

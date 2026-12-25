@@ -13,7 +13,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from src.attack import pgd_vanish
-from src.config import load_config, p
+from src.config import load_config, p, snapshot_run
 from src.data import load_rgb, save_rgb, to_tensor, to_uint8
 from src.detector import Detector
 from src.evaluate import evaluate, save_results
@@ -44,6 +44,7 @@ def main():
     boxes = boxes[boxes["image"].isin(names)]
     res = evaluate(det, boxes, lambda n: load_rgb(adv_dir / f"{n}.png"), cfg["matching"], "attacked")
     out = p(cfg["paths"]["outputs"]) / "attack"
+    snapshot_run(out)
     save_results(res, out, "attacked")
     table = summarise(res, by=("bucket", "altitude"))
     table.to_csv(out / "attacked_recall.csv", index=False)

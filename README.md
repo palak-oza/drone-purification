@@ -19,7 +19,7 @@ size and drone altitude.
 | `src/attack.py`, `scripts/run_attack.py` | Palak | PGD "make people vanish" attack |
 | `scripts/run_attacked_sweep.py` | Palak | purify attacked images at each noise level |
 | `src/purify_fast.py`, `scripts/run_eot.py` | Palak | differentiable few-step purifier + EOT adaptive attack |
-| `src/purify.py` | **Partner** | full purification: tile -> purify -> stitch (signature fixed, body to do) |
+| `src/purify.py` | **Partner** | purification: tile -> 20-step DDIM -> stitch (signature fixed, body to do; suggested code in the docstring) |
 | clean sweep, noise-level analysis, visual audit | **Partner** | to be added by the partner |
 
 ## 1. Setup on the HPC (once, on a login node)
@@ -31,7 +31,7 @@ bash setup_env.sh                       # creates .venv, installs torch (CUDA 12
 source .venv/bin/activate
 bash scripts/download_data.sh           # VisDrone val, NDFT labels, VisDrone YOLOv8m weights
 bash scripts/download_data.sh --diffusion   # + guided-diffusion code and 2.2 GB checkpoint (needed for EOT)
-python tests/test_units.py              # 9 quick checks, no GPU needed
+python tests/test_units.py              # 10 quick checks, no GPU needed
 ```
 
 If the cluster's CUDA driver is older, use `TORCH_INDEX=https://download.pytorch.org/whl/cu118 bash setup_env.sh`.
@@ -73,7 +73,10 @@ if it hits the time limit.
 - Size buckets by box height: under 16 px, 16-32 px, over 32 px.
 - Matching: IoU >= 0.5, but >= 0.3 for boxes under 16 px (state this in the report).
 - Attack: PGD, L-inf eps = 8/255, step 1/255, 20 steps, on full-resolution pixels.
-- Purification noise levels t*: 0.05, 0.10, 0.15, 0.20, 0.30 of the 1000 diffusion steps.
+- Evaluation subset: 100 VisDrone val images with people.
+- Purification noise levels t*: 0.05, 0.10, 0.15, 0.20, 0.30 of the 1000 diffusion steps, each
+  followed by a fixed 20-step DDIM reverse schedule (the full schedule would take 100+ GPU hours).
+- Only tiles that contain a person are purified; all other pixels stay as they are.
 - Tiles: 256x256 with 32 px overlap, stitched back so the detector sees the full image.
 - EOT: 30 images, 512x512 crops around people, 4-step DDIM purifier, 4 samples per step.
 
@@ -84,10 +87,15 @@ wide. Shrinking a whole image would shrink a 15 px person to about 2 px before p
 runs. Cutting the full-resolution image into overlapping tiles, purifying each and stitching them
 back keeps every person at their real size, so any person lost is lost to purification.
 
+## Tracking runs
+
+No MLflow or DVC needed. Every output folder gets `config_used.yaml` and `run_info.txt`
+(time, git commit, whether there were uncommitted changes). Commit before each HPC run.
+
 ## Known limitations (say these in the report)
 
 - The diffusion model is trained on ImageNet, not aerial images (domain gap).
-- The EOT attack uses a short 4-step DDIM purifier on 512x512 crops to keep gradients affordable.
+- Purification uses a 20-step DDIM schedule; the EOT attack uses a 4-step one on 512x512 crops.
 - The attack's resize step is a differentiable copy of Ultralytics' letterbox, so the attack and
   the final evaluation see very slightly different inputs.
 - VisDrone, the NDFT labels and the checkpoints are for academic research only.

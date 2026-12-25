@@ -1,9 +1,9 @@
 """Differentiable, few-step diffusion purification for the EOT adaptive attack.
 
 Uses OpenAI's pretrained ImageNet 256x256 unconditional model (guided-diffusion).
-Full purification (partner's purify.py) runs every reverse step; here a short
-DDIM schedule (e.g. 4 steps) keeps backpropagation affordable. State this
-simplification in the report.
+The partner's purify.py uses the same pieces with a 20-step DDIM schedule and
+no gradients. Here a 4-step schedule keeps backpropagation through the UNet
+affordable for EOT. State both choices in the report.
 """
 import sys
 from pathlib import Path
@@ -59,31 +59,42 @@ def ddim_purify_tiles(model, tiles: torch.Tensor, t_star: float, n_steps: int,
     return x
 
 
-def tile_apply(x: torch.Tensor, fn, tile: int = 256, overlap: int = 32) -> torch.Tensor:
+def tile_starts(n: int, tile: int, overlap: int) -> list[int]:
+    """Top-left offsets of overlapping tiles along one side; last tile touches the edge."""
+    stride = tile - overlap
+    s = list(range(0, max(n - tile, 0) + 1, stride))
+    if s[-1] + tile < n:
+        s.append(n - tile)
+    return s
+
+
+def tile_apply(x: torch.Tensor, fn, tile: int = 256, overlap: int = 32,
+               boxes=None) -> torch.Tensor:
     """Apply fn to overlapping tiles of x (1,3,H,W) and average the overlaps.
+    If boxes (N,4: x1,y1,x2,y2 in pixels) are given, only tiles touching a box
+    are processed and every other pixel is returned unchanged (saves GPU time).
     Differentiable. Images smaller than a tile are reflect-padded first."""
     _, c, h, w = x.shape
     ph, pw = max(0, tile - h), max(0, tile - w)
-    if ph or pw:
-        x = torch.nn.functional.pad(x, (0, pw, 0, ph), mode="reflect")
-    H, W = x.shape[-2:]
-    stride = tile - overlap
+    xp = torch.nn.functional.pad(x, (0, pw, 0, ph), mode="reflect") if (ph or pw) else x
+    H, W = xp.shape[-2:]
 
-    def starts(n):
-        s = list(range(0, max(n - tile, 0) + 1, stride))
-        if s[-1] + tile < n:
-            s.append(n - tile)  # last tile touches the edge
-        return s
+    coords = [(i, j) for i in tile_starts(H, tile, overlap) for j in tile_starts(W, tile, overlap)]
+    if boxes is not None:
+        b = np.asarray(boxes, dtype=np.float32).reshape(-1, 4)
+        coords = [(i, j) for i, j in coords
+                  if np.any((b[:, 0] < j + tile) & (b[:, 2] > j) & (b[:, 1] < i + tile) & (b[:, 3] > i))]
+        if not coords:
+            return x
 
-    coords = [(i, j) for i in starts(H) for j in starts(W)]
-    tiles = torch.cat([x[:, :, i:i + tile, j:j + tile] for i, j in coords], dim=0)
+    tiles = torch.cat([xp[:, :, i:i + tile, j:j + tile] for i, j in coords], dim=0)
     out_tiles = fn(tiles)
-    out = torch.zeros_like(x)
-    weight = torch.zeros_like(x[:, :1])
+    out = torch.zeros_like(xp)
+    weight = torch.zeros_like(xp[:, :1])
     for k, (i, j) in enumerate(coords):
         out[:, :, i:i + tile, j:j + tile] = out[:, :, i:i + tile, j:j + tile] + out_tiles[k:k + 1]
         weight[:, :, i:i + tile, j:j + tile] = weight[:, :, i:i + tile, j:j + tile] + 1
-    out = out / weight
+    out = torch.where(weight > 0, out / weight.clamp(min=1), xp)  # untouched pixels keep their value
     return out[:, :, :h, :w]
 
 
@@ -95,7 +106,7 @@ class FastPurifier:
         self.tile, self.overlap = tile, overlap
         self.abar = linear_alphas_cumprod(next(model.parameters()).device)
 
-    def __call__(self, x01: torch.Tensor) -> torch.Tensor:
+    def __call__(self, x01: torch.Tensor, boxes=None) -> torch.Tensor:
         fn = lambda tiles: ddim_purify_tiles(self.model, tiles, self.t_star, self.n_steps, self.abar)
-        y = tile_apply(x01 * 2 - 1, fn, self.tile, self.overlap)
+        y = tile_apply(x01 * 2 - 1, fn, self.tile, self.overlap, boxes)
         return ((y + 1) / 2).clamp(0, 1)

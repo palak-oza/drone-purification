@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd
 
-from src.config import load_config, p
+from src.config import load_config, p, snapshot_run
 from src.data import load_rgb, save_rgb
 from src.detector import Detector
 from src.evaluate import evaluate, save_results
@@ -33,13 +33,17 @@ def main():
     boxes = pd.read_csv(p(cfg["paths"]["boxes_csv"]))
     boxes = boxes[boxes["image"].apply(lambda n: (adv_dir / f"{n}.png").exists())]
     out = p(cfg["paths"]["outputs"]) / "attacked_sweep"
+    snapshot_run(out)
+    only_people = cfg["purify"].get("person_tiles_only", True)
+    box_cols = ["x1", "y1", "x2", "y2"]
 
     tables = []
     for t_star in cfg["purify"]["t_stars"]:
         save_dir = out / f"images_t{t_star:.2f}"
 
         def get_image(name, t_star=t_star, save_dir=save_dir):
-            img = purify(load_rgb(adv_dir / f"{name}.png"), t_star, seed=0)
+            b = boxes.loc[boxes.image == name, box_cols].to_numpy() if only_people else None
+            img = purify(load_rgb(adv_dir / f"{name}.png"), t_star, seed=0, boxes=b)
             if args.save_images:
                 save_rgb(save_dir / f"{name}.png", img)
             return img
