@@ -13,11 +13,12 @@ import pandas as pd
 from tqdm import tqdm
 
 from src.attack import pgd_vanish
-from src.config import load_config, p, snapshot_run
+from src.config import check_settings, load_config, p, snapshot_run
 from src.data import load_rgb, save_rgb, to_tensor, to_uint8
 from src.detector import Detector
-from src.evaluate import evaluate, save_results
+from src.evaluate import detections_per_image, evaluate, save_results
 from src.metrics import summarise
+from src.sweep import limit_images, limited
 
 
 def main():
@@ -28,11 +29,14 @@ def main():
     cfg = load_config()
     d, a = cfg["detector"], cfg["attack"]
     det = Detector(str(p(d["weights"])), d["imgsz"], d["conf"], d["iou_nms"], d["device"])
-    boxes = pd.read_csv(p(cfg["paths"]["boxes_csv"]))
+    boxes = limit_images(pd.read_csv(p(cfg["paths"]["boxes_csv"])), args.limit)
     img_dir = p(cfg["paths"]["visdrone_val"]) / "images"
     adv_dir = p(cfg["paths"]["outputs"]) / "attacked"
 
-    names = sorted(boxes["image"].unique())[: args.limit]
+    # Existing images are reused, so stop if they were made with other attack settings.
+    check_settings(adv_dir, dict(attack=a, weights=d["weights"], imgsz=d["imgsz"]))
+
+    names = sorted(boxes["image"].unique())
     for name in tqdm(names, desc="PGD"):
         out_path = adv_dir / f"{name}.png"
         if out_path.exists():
@@ -41,12 +45,11 @@ def main():
         x_adv = pgd_vanish(det.person_scores, x, a["eps"], a["alpha"], a["steps"], a["score_floor"])
         save_rgb(out_path, to_uint8(x_adv))
 
-    boxes = boxes[boxes["image"].isin(names)]
     res = evaluate(det, boxes, lambda n: load_rgb(adv_dir / f"{n}.png"), cfg["matching"], "attacked")
-    out = p(cfg["paths"]["outputs"]) / "attack"
+    out = p(cfg["paths"]["outputs"]) / limited("attack", args.limit)
     snapshot_run(out)
     save_results(res, out, "attacked")
-    table = summarise(res, by=("bucket", "altitude"))
+    table = summarise(res, by=("bucket", "altitude")).assign(**detections_per_image(res))
     table.to_csv(out / "attacked_recall.csv", index=False)
     print(table.to_string(index=False))
 

@@ -19,22 +19,26 @@ size and drone altitude.
 | `src/attack.py`, `scripts/run_attack.py` | Palak | PGD "make people vanish" attack |
 | `scripts/run_attacked_sweep.py` | Palak | purify attacked images at each noise level |
 | `src/purify_fast.py`, `scripts/run_eot.py` | Palak | differentiable few-step purifier + EOT adaptive attack |
-| `src/purify.py` | **Partner** | purification: tile -> 20-step DDIM -> stitch (signature fixed, body to do; suggested code in the docstring) |
-| clean sweep, noise-level analysis, visual audit | **Partner** | to be added by the partner |
+| `src/purify.py` | **Partner** | purification: tile -> 20-step DDIM -> stitch |
+| `scripts/run_clean_sweep.py` | **Partner** | purify clean images at each noise level (Plot 1) |
+| `src/sweep.py` | shared | the loop both sweeps use: purify, detect, time, save, resume |
+| noise-level analysis, visual audit | **Partner** | after the runs |
 
 ## 1. Setup on the HPC (once, on a login node)
 
 ```bash
 git clone <your-repo-url> && cd <repo>
-# edit the "module load" lines in setup_env.sh for the cluster first
-bash setup_env.sh                       # creates .venv, installs torch (CUDA 12.1) + requirements
-source .venv/bin/activate
+bash setup_env.sh                       # .venv on top of the cluster's own PyTorch; also creates logs/
+module load python && source .venv/bin/activate
 bash scripts/download_data.sh           # VisDrone val, NDFT labels, VisDrone YOLOv8m weights
-bash scripts/download_data.sh --diffusion   # + guided-diffusion code and 2.2 GB checkpoint (needed for EOT)
-python tests/test_units.py              # 10 quick checks, no GPU needed
+bash scripts/download_data.sh --diffusion   # + guided-diffusion code and 2.2 GB checkpoint (needed for all purification)
+python tests/test_units.py              # quick checks, no GPU needed
 ```
 
-If the cluster's CUDA driver is older, use `TORCH_INDEX=https://download.pytorch.org/whl/cu118 bash setup_env.sh`.
+Do not pip-install PyTorch: the cluster's `python` module has a build made for its GPUs.
+`/home` is small, so link the big output folder to scratch (and copy final tables back, scratch is purged):
+`mkdir -p /scratch/$USER/drone-purification/outputs && ln -s /scratch/$USER/drone-purification/outputs outputs`
+
 Compute nodes often have no internet, so always download on the login node.
 
 ## 2. Altitude labels (NDFT)
@@ -52,20 +56,23 @@ If the names do not match VisDrone2019, leave `file: null`: results are then spl
 
 ## 3. Run order (SLURM)
 
-Edit `--partition` (and module lines) in `slurm/*.sbatch` first, then from the repo root:
+The jobs are set up for the Plaksha HPC (partition `rtx`, 48 GB slice). From the repo root:
 
 ```bash
 sbatch slurm/01_prepare_data.sbatch     # outputs/boxes.csv, outputs/eval_set.txt
-sbatch slurm/smoke_test.sbatch          # 3 images end to end, catches problems early
+sbatch slurm/smoke_test.sbatch          # 3 images through every step, catches problems early
 sbatch slurm/02_baseline.sbatch         # outputs/baseline/clean_recall.csv
 sbatch slurm/03_attack.sbatch           # outputs/attacked/*.png, outputs/attack/attacked_recall.csv
-sbatch slurm/04_attacked_sweep.sbatch   # needs partner's purify(); outputs/attacked_sweep/
-sbatch slurm/05_eot.sbatch              # outputs/eot/eot_recall.csv
+sbatch slurm/04_attacked_sweep.sbatch   # outputs/attacked_sweep/ (Plot 2)
+sbatch slurm/05_eot.sbatch              # outputs/eot/eot_recall.csv (Table 2)
+sbatch slurm/06_clean_sweep.sbatch      # outputs/clean_sweep/ (Plot 1)
 ```
 
-Until the partner's `purify()` is ready, test step 4 with
-`python scripts/run_attacked_sweep.py --identity`. The attack job resumes where it stopped
-if it hits the time limit.
+Create `logs/` before the first `sbatch` (`setup_env.sh` does it), or job output is lost.
+`--limit N` runs a script on N images and writes to its own `*_limitN` folder.
+`run_attacked_sweep.py --identity` tests the pipeline without purifying, in `outputs/identity_test`.
+The attack resumes per image and the sweeps per noise level. If you change a setting, they stop
+and name the old results folder to move or delete, so results are never mixed.
 
 ## Key settings (`configs/config.yaml`)
 
@@ -77,6 +84,7 @@ if it hits the time limit.
 - Purification noise levels t*: 0.05, 0.10, 0.15, 0.20, 0.30 of the 1000 diffusion steps, each
   followed by a fixed 20-step DDIM reverse schedule (the full schedule would take 100+ GPU hours).
 - Only tiles that contain a person are purified; all other pixels stay as they are.
+- Purification runs `purify.batch_size` tiles at a time; lower it if the GPU runs out of memory.
 - Tiles: 256x256 with 32 px overlap, stitched back so the detector sees the full image.
 - EOT: 30 images, 512x512 crops around people, 4-step DDIM purifier, 4 samples per step.
 
@@ -96,6 +104,12 @@ No MLflow or DVC needed. Every output folder gets `config_used.yaml` and `run_in
 
 - The diffusion model is trained on ImageNet, not aerial images (domain gap).
 - Purification uses a 20-step DDIM schedule; the EOT attack uses a 4-step one on 512x512 crops.
+- Tiles to purify are chosen with the true person boxes. A real defence would not know them.
+- Recall is the main metric. `unmatched_per_image` shows if purification adds false detections,
+  but it is not true precision because VisDrone has ignored regions.
+- Size buckets use original pixels. The detector resizes to 1280 px, so a 16 px person in a
+  1920 px image is only about 11 px to it, before any purification.
+- Report size x altitude together: people also look smaller from higher up.
 - The attack's resize step is a differentiable copy of Ultralytics' letterbox, so the attack and
   the final evaluation see very slightly different inputs.
 - VisDrone, the NDFT labels and the checkpoints are for academic research only.

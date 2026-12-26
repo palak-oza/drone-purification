@@ -1,19 +1,26 @@
 """Fast checks that need no data, no GPU and no downloaded models.
 Run:  python tests/test_units.py
 """
+import inspect
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
+import pandas as pd
 import torch
 
 from src.attack import eot_pgd, pgd_vanish
 from src.data import size_bucket, to_tensor, to_uint8
-from src.metrics import iou_matrix, match_gt
+from src.config import check_settings
+from src.metrics import iou_matrix, match_gt, summarise
 from src.data import build_eval_set, read_person_boxes
-from src.purify_fast import ddim_purify_tiles, linear_alphas_cumprod, tile_apply
+from src import purify as purify_mod
+from src.purify_fast import (ddim_purify_tiles, import_guided_diffusion, linear_alphas_cumprod,
+                             tile_apply)
+from src.sweep import run_sweep
 
 
 def test_size_bucket():
@@ -81,7 +88,8 @@ def test_ddim_shapes():
     assert out.shape == tiles.shape and torch.isfinite(out).all()
 
 
-def test_visdrone_parsing(tmp=Path("/tmp/visdrone_test")):
+def test_visdrone_parsing(tmp_path):
+    tmp = tmp_path
     import cv2
     (tmp / "annotations").mkdir(parents=True, exist_ok=True)
     (tmp / "images").mkdir(exist_ok=True)
@@ -100,9 +108,115 @@ def test_uint8_roundtrip():
     assert np.array_equal(to_uint8(to_tensor(img, "cpu")), img)
 
 
+class PullToGrey(torch.nn.Module):
+    """Fake diffusion UNet; records batch sizes."""
+    batches = []
+
+    def forward(self, x, t):
+        self.batches.append(len(x))
+        return torch.cat([x * 0.5, x], 1)
+
+
+def _with_fake_model(fn):
+    real = purify_mod._load
+    pur = dict(ddim_steps=3, batch_size=4, tile=256, overlap=32)
+    PullToGrey.batches = []
+    purify_mod._load = lambda: (PullToGrey(), linear_alphas_cumprod("cpu"), pur, "cpu")
+    try:
+        return fn()
+    finally:
+        purify_mod._load = real
+
+
+def test_purify():
+    img = (np.random.default_rng(0).random((300, 700, 3)) * 255).astype(np.uint8)
+
+    def run():
+        torch.manual_seed(5)
+        expected_next = torch.rand(1)
+        torch.manual_seed(5)
+        a = purify_mod.purify(img, 0.1, seed=0)
+        assert torch.equal(torch.rand(1), expected_next)      # outside randomness undisturbed
+        b = purify_mod.purify(img, 0.1, seed=0)
+        c = purify_mod.purify(img, 0.1, seed=1)
+        assert a.shape == img.shape and a.dtype == np.uint8
+        assert np.array_equal(a, b) and not np.array_equal(a, c)
+        assert max(PullToGrey.batches) <= 4
+        one = purify_mod.purify(img, 0.1, seed=0, boxes=np.array([[5, 5, 15, 25]]))
+        assert np.array_equal(one[:, 300:], img[:, 300:])     # tiles without people untouched
+        assert not np.array_equal(one[:200, :200], img[:200, :200])
+    _with_fake_model(run)
+
+
+def test_frozen_unet_gradients():
+    """EOT needs gradients through the real UNet code while its weights are frozen."""
+    repo = Path(__file__).resolve().parents[1] / "third_party" / "guided-diffusion"
+    if not repo.exists():
+        print("   (skipped: guided-diffusion not downloaded)")
+        return
+    unet = import_guided_diffusion(str(repo))
+    for use_checkpoint in (False, True):
+        net = unet.UNetModel(image_size=32, in_channels=3, model_channels=32, out_channels=6,
+                             num_res_blocks=1, attention_resolutions=(2,), channel_mult=(1, 2),
+                             num_head_channels=32, use_checkpoint=use_checkpoint).eval()
+        for name, prm in net.named_parameters():
+            torch.nn.init.normal_(prm, std=0.05)              # some layers start at zero
+            prm.requires_grad_(False)
+        x = (torch.rand(1, 3, 32, 32) * 2 - 1).requires_grad_(True)
+        out = ddim_purify_tiles(net, x, 0.1, 2, linear_alphas_cumprod("cpu"))
+        grad, = torch.autograd.grad(out.sum(), x)
+        assert torch.isfinite(grad).all() and grad.abs().sum() > 0
+
+
+def test_check_settings(tmp_path):
+    out = tmp_path / "run"
+    check_settings(out, dict(eps=0.03, steps=20))
+    check_settings(out, dict(eps=0.03, steps=20))             # same settings: may resume
+    try:
+        check_settings(out, dict(eps=0.03, steps=10))
+    except RuntimeError as e:
+        assert "steps" in str(e)
+    else:
+        raise AssertionError("changed settings were accepted")
+
+
+def test_combined_table():
+    df = pd.DataFrame(dict(bucket=["small", "small", "large"], altitude=["high", "low", "low"],
+                           found=[False, True, True]))
+    t = summarise(df, by=("bucket", "altitude")).set_index("group")
+    assert t.loc["small / high", "recall"] == 0 and t.loc["small / low", "recall"] == 1
+    assert t.loc["all", "n"] == 3
+    assert " x " not in "".join(summarise(df.assign(altitude=None), by=("bucket", "altitude"))["by"])
+
+
+def test_sweep_and_resume(tmp_path):
+    class FakeDetector:
+        calls = 0
+
+        def predict(self, img):                                # one hit, one false detection
+            FakeDetector.calls += 1
+            return np.array([[0, 0, 10, 20, 0.9], [50, 50, 60, 70, 0.8]], np.float32)
+
+    boxes = pd.DataFrame(dict(image=["a", "b"], x1=0.0, y1=0.0, x2=10.0, y2=20.0,
+                              height=20.0, bucket="medium", altitude=None))
+    cfg = dict(detector={}, matching=dict(small_px=16, iou_small=0.3, iou_default=0.5),
+               purify=dict(t_stars=[0.05, 0.10], person_tiles_only=True))
+    args = (FakeDetector(), boxes, lambda n: np.zeros((80, 80, 3), np.uint8),
+            purify_mod.identity_purify, cfg, tmp_path / "sweep", "test", "recall.csv")
+    first = run_sweep(*args)
+    assert FakeDetector.calls == 4 and (first["recall"] == 1).all()
+    assert (first["unmatched_per_image"] == 1).all()
+    second = run_sweep(*args)                                  # finished levels are reused
+    assert FakeDetector.calls == 4 and second["recall"].equals(first["recall"])
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:
-        t()
+        if inspect.signature(t).parameters:                    # test wants a temporary folder
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                t(Path(tmp_dir))
+        else:
+            t()
         print("ok ", t.__name__)
     print(f"all {len(tests)} tests passed")

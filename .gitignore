@@ -4,10 +4,11 @@ __pycache__/
 *.pyc
 
 # large files: never commit (re-download with scripts/download_data.sh)
-data/
-weights/
-third_party/
-outputs/
+# (no trailing slash, so links to /scratch are ignored too)
+/data
+/weights
+/third_party
+/outputs
 logs/
 *.pt
 *.zip
