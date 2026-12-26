@@ -35,24 +35,32 @@ def size_bucket(height_px: float, edges=(16, 32)) -> str:
     return "large"
 
 
-def build_eval_set(visdrone_dir: Path, n_images: int, seed: int, edges) -> pd.DataFrame:
-    """Pick n_images val images that contain people; one row per person box."""
+def build_eval_set(visdrone_dir: Path, altitudes: dict, images_per_altitude: dict, seed: int,
+                   edges) -> pd.DataFrame:
+    """Pick random val images that contain people, a fixed number per altitude.
+    altitudes: {image name: altitude}. Returns one row per person box."""
     visdrone_dir = Path(visdrone_dir)
     ann_dir = visdrone_dir / "annotations"
     img_dir = visdrone_dir / "images"
-    candidates = []
+    candidates = {alt: [] for alt in images_per_altitude}
     for ann in sorted(ann_dir.glob("*.txt")):
-        if len(read_person_boxes(ann)) > 0 and (img_dir / f"{ann.stem}.jpg").exists():
-            candidates.append(ann.stem)
-    random.Random(seed).shuffle(candidates)
-    chosen = sorted(candidates[:n_images])
+        alt = altitudes.get(ann.stem)
+        if alt in candidates and len(read_person_boxes(ann)) > 0 and (img_dir / f"{ann.stem}.jpg").exists():
+            candidates[alt].append(ann.stem)
+    rng = random.Random(seed)
+    chosen = []
+    for alt, n in images_per_altitude.items():
+        if len(candidates[alt]) < n:
+            raise ValueError(f"only {len(candidates[alt])} {alt} images contain people, {n} wanted")
+        chosen += rng.sample(candidates[alt], n)
+    chosen.sort()
 
     rows = []
     for name in chosen:
         for x1, y1, x2, y2 in read_person_boxes(ann_dir / f"{name}.txt"):
             h = y2 - y1
             rows.append(dict(image=name, x1=x1, y1=y1, x2=x2, y2=y2,
-                             height=h, bucket=size_bucket(h, edges)))
+                             height=h, bucket=size_bucket(h, edges), altitude=altitudes[name]))
     return pd.DataFrame(rows)
 
 

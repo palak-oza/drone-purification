@@ -100,7 +100,8 @@ def test_visdrone_parsing(tmp_path):
     cv2.imwrite(str(tmp / "images" / "a.jpg"), np.zeros((200, 300, 3), np.uint8))
     boxes = read_person_boxes(tmp / "annotations" / "a.txt")
     assert boxes.tolist() == [[10, 20, 15, 32], [50, 60, 60, 100]]
-    df = build_eval_set(tmp, n_images=5, seed=0, edges=(16, 32))
+    df = build_eval_set(tmp, {"a": "high"}, {"high": 1}, seed=0, edges=(16, 32))
+    assert set(df["altitude"]) == {"high"}
     assert df["bucket"].tolist() == ["small", "large"]
 
 

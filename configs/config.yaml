@@ -17,7 +17,9 @@ detector:
   device: cuda           # "cpu" for the smoke test
 
 data:
-  n_images: 100          # evaluation subset of VisDrone val (keeps GPU time to a few hours)
+  # Images per altitude, 100 in total. A plain random 100 had only one high-altitude image,
+  # so take all 24 high ones that contain people and split the rest evenly.
+  images_per_altitude: {low: 38, medium: 38, high: 24}
   seed: 0
   size_edges: [16, 32]   # buckets by box height in px: <16 small, 16-32 medium, >32 large
 

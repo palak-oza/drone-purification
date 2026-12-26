@@ -79,7 +79,8 @@ and name the old results folder to move or delete, so results are never mixed.
 - Size buckets by box height: under 16 px, 16-32 px, over 32 px.
 - Matching: IoU >= 0.5, but >= 0.3 for boxes under 16 px (state this in the report).
 - Attack: PGD, L-inf eps = 8/255, step 1/255, 20 steps, on full-resolution pixels.
-- Evaluation subset: 100 VisDrone val images with people.
+- Evaluation subset: 100 VisDrone val images with people, chosen by altitude (38 low, 38 medium,
+  all 24 high). Overall recall therefore describes this mix, not typical VisDrone images.
 - Purification noise levels t*: 0.05, 0.10, 0.15, 0.20, 0.30 of the 1000 diffusion steps, each
   followed by a fixed 20-step DDIM reverse schedule (the full schedule would take 100+ GPU hours).
 - Only tiles that contain a person are purified; all other pixels stay as they are.

@@ -58,7 +58,8 @@ def main():
     boxes = pd.read_csv(p(cfg["paths"]["boxes_csv"]))
     img_dir = p(cfg["paths"]["visdrone_val"]) / "images"
     rng = np.random.default_rng(cfg["data"]["seed"])
-    names = sorted(boxes["image"].unique())[: args.limit or e["n_images"]]
+    # random order: the first names alphabetically come from only a few scenes
+    names = rng.permutation(sorted(boxes["image"].unique()))[: args.limit or e["n_images"]]
     full_imgsz = d["imgsz"]
 
     seed = cfg["data"]["seed"]
