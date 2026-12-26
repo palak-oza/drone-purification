@@ -22,7 +22,7 @@ size and drone altitude.
 | `src/purify.py` | **Partner** | purification: tile -> 20-step DDIM -> stitch |
 | `scripts/run_clean_sweep.py` | **Partner** | purify clean images at each noise level (Plot 1) |
 | `src/sweep.py` | shared | the loop both sweeps use: purify, detect, time, save, resume |
-| noise-level analysis, visual audit | **Partner** | after the runs |
+| `scripts/make_figures.py` | **Partner** | noise-level choice, plots, tables, visual audit |
 
 ## 1. Setup on the HPC (once, on a login node)
 
@@ -65,6 +65,7 @@ sbatch slurm/03_attack.sbatch           # outputs/attacked/*.png, outputs/attack
 sbatch slurm/04_attacked_sweep.sbatch   # outputs/attacked_sweep/ (Plot 2)
 sbatch slurm/05_eot.sbatch              # outputs/eot/eot_recall.csv (Table 2)
 sbatch slurm/06_clean_sweep.sbatch      # outputs/clean_sweep/ (Plot 1)
+python scripts/make_figures.py          # after all jobs: outputs/figures/ (plots, tables, picture audit)
 ```
 
 Create `logs/` before the first `sbatch` (`setup_env.sh` does it), or job output is lost.
