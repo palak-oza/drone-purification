@@ -67,13 +67,13 @@ def recall_ci(df: pd.DataFrame, col: str, n_boot: int = 1000) -> tuple[float, fl
     return (df[col].mean(), *np.percentile(boot, [2.5, 97.5]))
 
 
-def draw_line(ax, df, xs, cols, color, label):
+def draw_line(ax, df, xs, cols, color, label, label_at=-1, offset=(8, 0)):
     mid, lo, hi = np.array([recall_ci(df, c) for c in cols]).T * 100
     ax.fill_between(xs, lo, hi, color=color, alpha=0.10, linewidth=0)
     ax.plot(xs, mid, color=color, linewidth=2, marker="o", markersize=7, markeredgecolor="white",
             markeredgewidth=1.5, label=label, solid_capstyle="round")
-    ax.annotate(f"{mid[-1]:.0f}%", (xs[-1], mid[-1]), xytext=(8, 0), textcoords="offset points",
-                va="center", color=INK, annotation_clip=False)
+    ax.annotate(f"{mid[label_at]:.0f}%", (xs[label_at], mid[label_at]), xytext=offset,
+                textcoords="offset points", va="center", color=INK, annotation_clip=False)
 
 
 def plot_clean(df, levels, path):
@@ -85,7 +85,7 @@ def plot_clean(df, levels, path):
                   f"{SIZE_LABEL[s]}, {len(d)} people")
     ax.set(ylim=(0, 100), xticks=xs, xlabel="Noise level (% of 1000 diffusion steps; 0 = not purified)",
            ylabel="People found (%)")
-    ax.set_title("Recall on clean images after purification, by person size", loc="left", color=INK)
+    ax.set_title("Recall on clean images after purification, by person size (bands: 95% intervals)", loc="left", color=INK, fontsize=11)
     ax.grid(axis="x", visible=False)
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3, fontsize=9)
     save_figure(fig, path)
@@ -96,16 +96,18 @@ def plot_attacked(df, levels, chosen, path):
     xs = [0] + [t * 100 for t in levels]
     for ax, s in zip(axes, SIZES):
         d = df[df.bucket == s]
-        for kind, color, label in (("clean", CLEAN, "Clean image, purified"),
-                                   ("attacked", ATTACKED, "Attacked image, purified")):
-            draw_line(ax, d, xs, [kind] + [f"{kind}_t{t:.2f}" for t in levels], color, label)
+        for kind, color, label, offset in (("clean", CLEAN, "Clean image, purified", (6, 13)),
+                                           ("attacked", ATTACKED, "Attacked image, purified", (6, -14))):
+            draw_line(ax, d, xs, [kind] + [f"{kind}_t{t:.2f}" for t in levels], color, label,
+                      xs.index(chosen * 100), offset)
         ax.axvline(chosen * 100, color=INK2, linewidth=1.2, linestyle=(0, (5, 3)), zorder=1)
         ax.set(ylim=(0, 100), xticks=xs, title=SIZE_LABEL[s], xlabel="Noise level (%)")
         ax.grid(axis="x", visible=False)
     axes[0].set_ylabel("People found (%)")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.09))
-    fig.suptitle(f"Recall before (0) and after purification; dashed line = chosen level {chosen:.0%}",
+    fig.suptitle(f"Recall before (0) and after purification; dashed line = chosen level "
+                 f"{chosen:.0%}. Bands: 95% intervals",
                  x=0.07, ha="left", y=1.02)
     save_figure(fig, path)
 
