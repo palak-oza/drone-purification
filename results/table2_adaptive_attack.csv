@@ -1,0 +1,6 @@
+condition,all,small,medium,large
+clean,0.587,0.328,0.656,0.87
+pgd,0.0,0.0,0.0,0.0
+clean+purify,0.545,0.328,0.578,0.831
+pgd+purify,0.478,0.232,0.526,0.779
+eot+purify,0.02,0.024,0.019,0.013

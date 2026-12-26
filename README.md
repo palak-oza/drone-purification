@@ -9,6 +9,8 @@ size and drone altitude.
 **No training and no hand labelling.** Pretrained VisDrone YOLOv8, OpenAI's pretrained
 256x256 diffusion model, VisDrone's own boxes and the NDFT altitude labels.
 
+**Results of the full run: [results/README.md](results/README.md).**
+
 ## Who owns what
 
 | File | Owner | Purpose |
@@ -105,6 +107,7 @@ No MLflow or DVC needed. Every output folder gets `config_used.yaml` and `run_in
 
 - The diffusion model is trained on ImageNet, not aerial images (domain gap).
 - Purification uses a 20-step DDIM schedule; the EOT attack uses a 4-step one on 512x512 crops.
+  The adaptive attack was therefore not tested against the 20-step purifier.
 - Tiles to purify are chosen with the true person boxes. A real defence would not know them.
 - Recall is the main metric. `unmatched_per_image` shows if purification adds false detections,
   but it is not true precision because VisDrone has ignored regions.
