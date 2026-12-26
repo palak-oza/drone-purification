@@ -55,7 +55,7 @@ python scripts/inspect_ndft.py
 
 ## 3. Run order (SLURM)
 
-The jobs are set up for the Plaksha HPC (partition `rtx`, 48 GB slice). From the repo root:
+The jobs are set up for the Plaksha HPC (partition `rtx`, any free GPU, 48 GB or more). From the repo root:
 
 ```bash
 sbatch slurm/01_prepare_data.sbatch     # outputs/boxes.csv, outputs/eval_set.txt

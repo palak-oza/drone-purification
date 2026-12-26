@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=smoke_test
 #SBATCH --partition=rtx
-#SBATCH --gres=gpu:2g.48gb:1
+#SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00

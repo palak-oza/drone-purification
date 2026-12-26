@@ -19,7 +19,7 @@ from src.metrics import iou_matrix, match_gt, summarise
 from src.data import build_eval_set, read_person_boxes
 from src import purify as purify_mod
 from src.ndft import load_altitude_map, parse_altitude
-from src.purify_fast import (ddim_purify_tiles, import_guided_diffusion, linear_alphas_cumprod,
+from src.purify_fast import (FastPurifier, ddim_purify_tiles, import_guided_diffusion, linear_alphas_cumprod,
                              tile_apply)
 from src.sweep import run_sweep
 
@@ -167,6 +167,28 @@ def test_frozen_unet_gradients():
         out = ddim_purify_tiles(net, x, 0.1, 2, linear_alphas_cumprod("cpu"))
         grad, = torch.autograd.grad(out.sum(), x)
         assert torch.isfinite(grad).all() and grad.abs().sum() > 0
+
+
+def test_fast_purifier_checkpointing_keeps_gradients():
+    torch.manual_seed(0)
+    net = torch.nn.Conv2d(3, 6, 3, padding=1).requires_grad_(False)
+
+    class Net(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.net = net
+
+        def forward(self, x, t):
+            return torch.tanh(self.net(x))
+
+    x = torch.rand(1, 3, 40, 40, requires_grad=True)
+    pur = FastPurifier(Net(), 0.1, 4, tile=32, overlap=8)
+    torch.manual_seed(1)
+    saved, = torch.autograd.grad(pur(x).square().sum(), x)
+    pur._step = pur.model                                      # same maths, nothing recomputed
+    torch.manual_seed(1)
+    plain, = torch.autograd.grad(pur(x).square().sum(), x)
+    assert torch.allclose(saved, plain, atol=1e-6) and plain.abs().sum() > 0
 
 
 def test_check_settings(tmp_path):

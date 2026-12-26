@@ -129,7 +129,14 @@ class FastPurifier:
         self.tile, self.overlap = tile, overlap
         self.abar = linear_alphas_cumprod(next(model.parameters()).device)
 
+    def _step(self, x, t):
+        """One UNet pass. When gradients are needed, recompute it in the backward pass
+        instead of storing it, so memory does not grow with the number of steps."""
+        if torch.is_grad_enabled():
+            return torch_checkpoint(self.model, x, t, use_reentrant=False)
+        return self.model(x, t)
+
     def __call__(self, x01: torch.Tensor, boxes=None) -> torch.Tensor:
-        fn = lambda tiles: ddim_purify_tiles(self.model, tiles, self.t_star, self.n_steps, self.abar)
+        fn = lambda tiles: ddim_purify_tiles(self._step, tiles, self.t_star, self.n_steps, self.abar)
         y = tile_apply(x01 * 2 - 1, fn, self.tile, self.overlap, boxes)
         return ((y + 1) / 2).clamp(0, 1)
