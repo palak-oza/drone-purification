@@ -13,4 +13,4 @@ module load python
 source .venv/bin/activate
 export PYTHONUNBUFFERED=1
 nvidia-smi -L
-python scripts/run_attacked_sweep.py
+python scripts/run_attacked_sweep.py --save-images
