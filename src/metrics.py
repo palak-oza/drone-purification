@@ -35,9 +35,15 @@ def match_gt(gt: np.ndarray, det: np.ndarray, small_px=16, iou_small=0.3,
 
 
 def summarise(df: pd.DataFrame, by=("bucket",)) -> pd.DataFrame:
-    """df has one row per GT box with a boolean 'found'. Recall per group + overall."""
+    """df has one row per GT box with a boolean 'found'. Recall per group + overall.
+    With several groupings, a combined table (e.g. bucket x altitude) is added, because
+    people also look smaller from higher up and the separate tables mix both effects."""
     groups = [c for c in by if c in df.columns and df[c].notna().any()]
     parts = [df.groupby(g)["found"].agg(recall="mean", n="size").reset_index()
              .rename(columns={g: "group"}).assign(by=g) for g in groups]
+    if len(groups) > 1:
+        cross = df.groupby(groups)["found"].agg(recall="mean", n="size").reset_index()
+        cross["group"] = cross[groups].astype(str).agg(" / ".join, axis=1)
+        parts.append(cross.assign(by=" x ".join(groups)))
     overall = pd.DataFrame([dict(group="all", by="all", recall=df["found"].mean(), n=len(df))])
     return pd.concat(parts + [overall], ignore_index=True)[["by", "group", "recall", "n"]]

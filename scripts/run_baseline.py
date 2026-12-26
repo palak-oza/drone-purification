@@ -9,7 +9,7 @@ import pandas as pd
 from src.config import load_config, p, snapshot_run
 from src.data import load_rgb
 from src.detector import Detector
-from src.evaluate import evaluate, save_results
+from src.evaluate import detections_per_image, evaluate, save_results
 from src.metrics import summarise
 
 
@@ -24,7 +24,7 @@ def main():
     out = p(cfg["paths"]["outputs"]) / "baseline"
     snapshot_run(out)
     save_results(res, out, "clean")
-    table = summarise(res, by=("bucket", "altitude"))
+    table = summarise(res, by=("bucket", "altitude")).assign(**detections_per_image(res))
     table.to_csv(out / "clean_recall.csv", index=False)
     print(table.to_string(index=False))
 

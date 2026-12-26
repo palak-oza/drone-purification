@@ -3,7 +3,7 @@
 paths:
   data_root: data
   visdrone_val: data/VisDrone2019-DET-val          # has images/ and annotations/
-  ndft_meta: data/ndft_meta                        # extracted NDFT meta_data.tar.gz
+  ndft_meta: data/ndft_meta/meta_data              # one altitude label file per image
   weights_dir: weights
   outputs: outputs
   eval_list: outputs/eval_set.txt                  # images chosen for evaluation
@@ -17,7 +17,9 @@ detector:
   device: cuda           # "cpu" for the smoke test
 
 data:
-  n_images: 100          # evaluation subset of VisDrone val (keeps GPU time to a few hours)
+  # Images per altitude, 100 in total. A plain random 100 had only one high-altitude image,
+  # so take all 24 high ones that contain people and split the rest evenly.
+  images_per_altitude: {low: 38, medium: 38, high: 24}
   seed: 0
   size_edges: [16, 32]   # buckets by box height in px: <16 small, 16-32 medium, >32 large
 
@@ -26,31 +28,25 @@ matching:
   iou_small: 0.3         # looser IoU for tiny boxes (state this in the report)
   iou_default: 0.5
 
-ndft:
-  # Fill these in after running scripts/inspect_ndft.py (the file format is not documented).
-  file: null             # e.g. data/ndft_meta/meta_data/visdrone_val_meta.txt
-  delimiter: null        # null = any whitespace; "," for csv
-  name_col: 0            # column holding the image name
-  altitude_col: 1        # column holding the altitude label
-  has_header: false
-
 attack:                  # PGD "make people vanish"
   eps: 0.0313725         # 8/255, L-infinity budget
   alpha: 0.0039216       # 1/255 step size
   steps: 20
   score_floor: 0.05      # only push down person scores above this
 
-purify:                  # used by the clean and attacked sweeps (partner's purify())
+purify:                  # used by the clean and attacked sweeps (src/purify.py)
   t_stars: [0.05, 0.10, 0.15, 0.20, 0.30]   # fraction of the 1000 diffusion steps
   ddim_steps: 20         # fixed short reverse schedule from t* to 0 (full schedule is far too slow)
   tile: 256
   overlap: 32
+  batch_size: 8          # tiles per GPU batch; lower it if the GPU runs out of memory
+  use_fp16: false        # half precision: faster, tiny numerical differences
   person_tiles_only: true  # purify only tiles that contain a person; other pixels stay as they are
 
-diffusion:               # used by purify_fast (EOT)
+diffusion:               # shared by purify.py and purify_fast.py
   repo_dir: third_party/guided-diffusion
   ckpt: weights/256x256_diffusion_uncond.pt
-  use_fp16: false        # fp32 is safer when backpropagating
+  use_fp16: false        # for EOT; fp32 is safer when backpropagating
 
 eot:                     # adaptive attack through purification
   n_images: 30

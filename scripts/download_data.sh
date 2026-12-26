@@ -30,7 +30,7 @@ if [[ ! -d data/ndft_meta ]] || [[ -z "$(ls -A data/ndft_meta 2>/dev/null)" ]]; 
   gdown 1FcdPJXggs31HpYsNfqyZFMsI3qwPB54Q -O data/ndft_meta_data.tar.gz
   tar -xzf data/ndft_meta_data.tar.gz -C data/ndft_meta
 fi
-echo "[download] NDFT files:"; find data/ndft_meta -maxdepth 3 | head -20
+echo "[download] NDFT files:"; find data/ndft_meta -maxdepth 3 | sed -n 1,20p   # not head: with pipefail it ends the script
 
 # 3) Pretrained VisDrone YOLOv8m (no training needed)
 if [[ ! -f weights/yolov8m-visdrone/best.pt ]]; then
@@ -49,8 +49,11 @@ if [[ $WITH_DIFFUSION -eq 1 ]]; then
   fi
   if [[ ! -f weights/256x256_diffusion_uncond.pt ]]; then
     echo "[download] 256x256_diffusion_uncond.pt (2.2 GB)"
-    curl -L --fail -o weights/256x256_diffusion_uncond.pt \
+    # download to .part and rename at the end, so a cut-off file is never taken as complete;
+    # re-running continues where it stopped (about 45 minutes at 0.8 MB/s)
+    curl -L --fail -C - --retry 5 -o weights/256x256_diffusion_uncond.pt.part \
       https://openaipublic.blob.core.windows.net/diffusion/jul-2021/256x256_diffusion_uncond.pt
+    mv weights/256x256_diffusion_uncond.pt.part weights/256x256_diffusion_uncond.pt
   fi
 fi
 echo "[download] done"

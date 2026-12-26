@@ -7,6 +7,7 @@ score: 1 = object is evaluated, 0 = ignore.
 """
 from pathlib import Path
 import random
+import time
 
 import cv2
 import numpy as np
@@ -35,24 +36,32 @@ def size_bucket(height_px: float, edges=(16, 32)) -> str:
     return "large"
 
 
-def build_eval_set(visdrone_dir: Path, n_images: int, seed: int, edges) -> pd.DataFrame:
-    """Pick n_images val images that contain people; one row per person box."""
+def build_eval_set(visdrone_dir: Path, altitudes: dict, images_per_altitude: dict, seed: int,
+                   edges) -> pd.DataFrame:
+    """Pick random val images that contain people, a fixed number per altitude.
+    altitudes: {image name: altitude}. Returns one row per person box."""
     visdrone_dir = Path(visdrone_dir)
     ann_dir = visdrone_dir / "annotations"
     img_dir = visdrone_dir / "images"
-    candidates = []
+    candidates = {alt: [] for alt in images_per_altitude}
     for ann in sorted(ann_dir.glob("*.txt")):
-        if len(read_person_boxes(ann)) > 0 and (img_dir / f"{ann.stem}.jpg").exists():
-            candidates.append(ann.stem)
-    random.Random(seed).shuffle(candidates)
-    chosen = sorted(candidates[:n_images])
+        alt = altitudes.get(ann.stem)
+        if alt in candidates and len(read_person_boxes(ann)) > 0 and (img_dir / f"{ann.stem}.jpg").exists():
+            candidates[alt].append(ann.stem)
+    rng = random.Random(seed)
+    chosen = []
+    for alt, n in images_per_altitude.items():
+        if len(candidates[alt]) < n:
+            raise ValueError(f"only {len(candidates[alt])} {alt} images contain people, {n} wanted")
+        chosen += rng.sample(candidates[alt], n)
+    chosen.sort()
 
     rows = []
     for name in chosen:
         for x1, y1, x2, y2 in read_person_boxes(ann_dir / f"{name}.txt"):
             h = y2 - y1
             rows.append(dict(image=name, x1=x1, y1=y1, x2=x2, y2=y2,
-                             height=h, bucket=size_bucket(h, edges)))
+                             height=h, bucket=size_bucket(h, edges), altitude=altitudes[name]))
     return pd.DataFrame(rows)
 
 
@@ -64,11 +73,29 @@ def load_rgb(path: Path) -> np.ndarray:
     return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
 
-def save_rgb(path: Path, rgb: np.ndarray) -> None:
-    """Save an RGB uint8 image losslessly (PNG keeps the attack intact)."""
+def write_bytes(path: Path, data: bytes, tries: int = 5) -> None:
+    """Write a file and check its size. The HPC's shared disk sometimes fails with
+    "Bad address", so try again, and raise if it never works."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(path), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    for attempt in range(tries):
+        try:
+            path.write_bytes(data)
+            if path.stat().st_size == len(data):
+                return
+        except OSError as e:
+            print(f"[write] {path}: {e}, attempt {attempt + 1}")
+        time.sleep(1 + attempt)
+    path.unlink(missing_ok=True)      # never leave half a file for a resumed job to trust
+    raise OSError(f"could not write {path}")
+
+
+def save_rgb(path: Path, rgb: np.ndarray) -> None:
+    """Save an RGB uint8 image losslessly (PNG keeps the attack intact)."""
+    ok, png = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    if not ok:
+        raise ValueError(f"could not encode {path}")
+    write_bytes(path, png.tobytes())
 
 
 def to_tensor(rgb: np.ndarray, device) -> "torch.Tensor":

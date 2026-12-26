@@ -1,7 +1,7 @@
 """Step 5: purify the attacked images at every noise level and measure recovered recall.
 
-Uses the partner's purify() from src/purify.py. Until that exists, run with
---identity to test the pipeline (purification then does nothing).
+--identity skips purification to test the pipeline. Those results go to a separate
+outputs/identity_test folder so they can never be mistaken for real ones.
 """
 import argparse
 import sys
@@ -11,50 +11,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd
 
-from src.config import load_config, p, snapshot_run
-from src.data import load_rgb, save_rgb
-from src.detector import Detector
-from src.evaluate import evaluate, save_results
-from src.metrics import summarise
 from src import purify as purify_mod
+from src.config import load_config, p
+from src.data import load_rgb
+from src.detector import Detector
+from src.sweep import limit_images, limited, run_sweep
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--identity", action="store_true", help="skip real purification (pipeline test)")
     ap.add_argument("--save-images", action="store_true", help="keep purified images on disk")
+    ap.add_argument("--limit", type=int, default=None, help="use only the first N images")
     args = ap.parse_args()
 
     cfg = load_config()
     d = cfg["detector"]
-    det = Detector(str(p(d["weights"])), d["imgsz"], d["conf"], d["iou_nms"], d["device"])
-    purify = purify_mod.identity_purify if args.identity else purify_mod.purify
     adv_dir = p(cfg["paths"]["outputs"]) / "attacked"
-    boxes = pd.read_csv(p(cfg["paths"]["boxes_csv"]))
-    boxes = boxes[boxes["image"].apply(lambda n: (adv_dir / f"{n}.png").exists())]
-    out = p(cfg["paths"]["outputs"]) / "attacked_sweep"
-    snapshot_run(out)
-    only_people = cfg["purify"].get("person_tiles_only", True)
-    box_cols = ["x1", "y1", "x2", "y2"]
+    boxes = limit_images(pd.read_csv(p(cfg["paths"]["boxes_csv"])), args.limit)
+    missing = [n for n in boxes["image"].unique() if not (adv_dir / f"{n}.png").exists()]
+    if missing:
+        sys.exit(f"{len(missing)} attacked images are missing (e.g. {missing[0]}). "
+                 "Finish scripts/run_attack.py first, so every condition uses the same images.")
 
-    tables = []
-    for t_star in cfg["purify"]["t_stars"]:
-        save_dir = out / f"images_t{t_star:.2f}"
-
-        def get_image(name, t_star=t_star, save_dir=save_dir):
-            b = boxes.loc[boxes.image == name, box_cols].to_numpy() if only_people else None
-            img = purify(load_rgb(adv_dir / f"{name}.png"), t_star, seed=0, boxes=b)
-            if args.save_images:
-                save_rgb(save_dir / f"{name}.png", img)
-            return img
-
-        res = evaluate(det, boxes, get_image, cfg["matching"], f"attacked+purify_t{t_star:.2f}")
-        save_results(res, out, f"t{t_star:.2f}")
-        tables.append(summarise(res, by=("bucket", "altitude")).assign(t_star=t_star))
-
-    table = pd.concat(tables, ignore_index=True)
-    table.to_csv(out / "attacked_sweep_recall.csv", index=False)
-    print(table.to_string(index=False))
+    det = Detector(str(p(d["weights"])), d["imgsz"], d["conf"], d["iou_nms"], d["device"])
+    if args.identity:
+        purify, folder, label = purify_mod.identity_purify, "identity_test", "attacked+IDENTITY"
+    else:
+        purify, folder, label = purify_mod.purify, "attacked_sweep", "attacked+purify"
+    out = p(cfg["paths"]["outputs"]) / limited(folder, args.limit)
+    run_sweep(det, boxes, lambda n: load_rgb(adv_dir / f"{n}.png"), purify, cfg, out, label,
+              f"{folder}_recall.csv", args.save_images, extra_settings=dict(attack=cfg["attack"]))
 
 
 if __name__ == "__main__":

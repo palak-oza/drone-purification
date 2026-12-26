@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
-# Create the Python environment on the HPC (run once, on a login node).
+# Create the Python environment on the Plaksha HPC (run once, on the login node).
 #   bash setup_env.sh
-# Edit the module lines for your cluster (check with: module avail python cuda).
-set -euo pipefail
+# PyTorch comes from the cluster's python module, which is built for its GPUs.
+# Do NOT pip-install torch: older CUDA builds do not support the RTX PRO 6000 cards.
+set -eo pipefail
 cd "$(dirname "$0")"
 
-# --- cluster modules (EDIT for Plaksha HPC) -------------------------------
-# module load python/3.10
-# module load cuda/12.1
+module load python
 
-PYTHON="${PYTHON:-python3}"
-# PyTorch wheel matching the cluster CUDA driver (cu121 = CUDA 12.1; use cu118 for older drivers)
-TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu121}"
-
-"$PYTHON" -m venv .venv
+python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 pip install --upgrade pip wheel
-pip install torch torchvision --index-url "$TORCH_INDEX"
-pip install -r requirements.txt
+# --no-deps keeps pip from replacing the cluster's torch (0.28.0 pairs with torch 2.13)
+pip install --no-deps "${TORCHVISION:-torchvision==0.28.0}"
+# retry: installs onto the shared /home filesystem sometimes fail with "Bad address"
+for i in 1 2 3; do pip install -r requirements.txt && break; [[ $i -lt 3 ]] || exit 1; sleep 5; done
+# ultralytics also installs the desktop OpenCV, which needs libGL (missing here); keep only headless
+pip uninstall -y opencv-python opencv-python-headless
+pip install --no-deps opencv-python-headless
 
-python - <<'EOF'
-import torch, ultralytics
-print("torch", torch.__version__, "| CUDA available:", torch.cuda.is_available())
-print("ultralytics", ultralytics.__version__)
-EOF
-echo "Environment ready. Activate it with: source .venv/bin/activate"
+# sbatch writes its log before the job script starts, so this folder must already exist
+mkdir -p logs
+
+python - <<'PY'
+import torch, torchvision, cv2, ultralytics
+print("torch", torch.__version__, "from", torch.__file__)
+print("torchvision", torchvision.__version__, "| cv2", cv2.__version__, "| ultralytics", ultralytics.__version__)
+print("GPU visible:", torch.cuda.is_available(), "(False is normal on the login node)")
+PY
+echo "Environment ready. Activate it with: module load python && source .venv/bin/activate"
