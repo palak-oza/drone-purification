@@ -43,16 +43,15 @@ Compute nodes often have no internet, so always download on the login node.
 
 ## 2. Altitude labels (NDFT)
 
-The NDFT archive (`meta_data.tar.gz`, from github.com/TAMU-VITA/UAV-NDFT) has no documented
-format. Run:
+The NDFT archive (`meta_data.tar.gz`, from github.com/TAMU-VITA/UAV-NDFT) has one file per
+image with nine 0/1 flags. The format is undocumented; `src/ndft.py` explains how the altitude
+flags were identified. Labels are read automatically. To check them:
 
 ```bash
 python scripts/inspect_ndft.py
 ```
 
-It lists every file, shows the first lines and how many VisDrone val image names each contains.
-Then fill the `ndft:` block in `configs/config.yaml` (file, delimiter, name column, altitude column).
-If the names do not match VisDrone2019, leave `file: null`: results are then split by size only.
+541 of the 548 val images have a valid label: 438 low, 78 medium, 25 high.
 
 ## 3. Run order (SLURM)
 
@@ -109,6 +108,8 @@ No MLflow or DVC needed. Every output folder gets `config_used.yaml` and `run_in
   but it is not true precision because VisDrone has ignored regions.
 - Size buckets use original pixels. The detector resizes to 1280 px, so a 16 px person in a
   1920 px image is only about 11 px to it, before any purification.
+- The altitude flags were inferred, not documented by the NDFT authors. High-altitude images are
+  rare (25 of 541) and mostly straight-down views, so altitude and view angle are mixed there.
 - Report size x altitude together: people also look smaller from higher up.
 - The attack's resize step is a differentiable copy of Ultralytics' letterbox, so the attack and
   the final evaluation see very slightly different inputs.

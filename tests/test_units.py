@@ -18,6 +18,7 @@ from src.config import check_settings
 from src.metrics import iou_matrix, match_gt, summarise
 from src.data import build_eval_set, read_person_boxes
 from src import purify as purify_mod
+from src.ndft import load_altitude_map, parse_altitude
 from src.purify_fast import (ddim_purify_tiles, import_guided_diffusion, linear_alphas_cumprod,
                              tile_apply)
 from src.sweep import run_sweep
@@ -178,6 +179,17 @@ def test_check_settings(tmp_path):
         assert "steps" in str(e)
     else:
         raise AssertionError("changed settings were accepted")
+
+
+def test_altitude_labels(tmp_path):
+    assert parse_altitude("1,0,1,0,0,1,0,0,0\n") == "low"
+    assert parse_altitude("0,1,0,1,0,0,0,0,1") == "medium"
+    assert parse_altitude("1,0,0,0,1,0,0,1,0") == "high"
+    for broken in ("", "1,0,", "1,0,0,0,0,0,1", "1,0,1,1,0,1,0,0,0"):   # cut short / two altitudes
+        assert parse_altitude(broken) is None
+    (tmp_path / "a.txt").write_text("1,0,0,0,1,0,0,1,0")
+    (tmp_path / "b.txt").write_text("1,0,")
+    assert load_altitude_map(tmp_path, ["a", "b", "c"]) == {"a": "high"}
 
 
 def test_combined_table():

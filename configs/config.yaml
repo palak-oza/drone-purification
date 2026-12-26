@@ -3,7 +3,7 @@
 paths:
   data_root: data
   visdrone_val: data/VisDrone2019-DET-val          # has images/ and annotations/
-  ndft_meta: data/ndft_meta                        # extracted NDFT meta_data.tar.gz
+  ndft_meta: data/ndft_meta/meta_data              # one altitude label file per image
   weights_dir: weights
   outputs: outputs
   eval_list: outputs/eval_set.txt                  # images chosen for evaluation
@@ -25,14 +25,6 @@ matching:
   small_px: 16           # boxes shorter than this count as tiny
   iou_small: 0.3         # looser IoU for tiny boxes (state this in the report)
   iou_default: 0.5
-
-ndft:
-  # Fill these in after running scripts/inspect_ndft.py (the file format is not documented).
-  file: null             # e.g. data/ndft_meta/meta_data/visdrone_val_meta.txt
-  delimiter: null        # null = any whitespace; "," for csv
-  name_col: 0            # column holding the image name
-  altitude_col: 1        # column holding the altitude label
-  has_header: false
 
 attack:                  # PGD "make people vanish"
   eps: 0.0313725         # 8/255, L-infinity budget

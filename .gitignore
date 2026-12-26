@@ -13,3 +13,4 @@ logs/
 *.pt
 *.zip
 *.tar.gz
+*.part
