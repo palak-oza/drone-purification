@@ -142,16 +142,18 @@ def table_eot(out: Path) -> pd.DataFrame:
         ["clean", "pgd", "clean+purify", "pgd+purify", "eot+purify"])[["all"] + SIZES], df
 
 
-def crop(path, df_img, col, cx, cy, size=160, scale=2):
-    """Square crop around a point, with found people in green and missed ones in red."""
+def crop(path, df_img, col, target, size=160, scale=3):
+    """Square crop around one person (thick box); green = found, red = missed."""
     img = load_rgb(path)
     h, w = img.shape[:2]
+    cx, cy = (target.x1 + target.x2) / 2, (target.y1 + target.y2) / 2
     x0, y0 = int(np.clip(cx - size / 2, 0, w - size)), int(np.clip(cy - size / 2, 0, h - size))
     out = cv2.resize(img[y0:y0 + size, x0:x0 + size], None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     for r in df_img.itertuples():
         a = (int((r.x1 - x0) * scale) - 2, int((r.y1 - y0) * scale) - 2)
         b = (int((r.x2 - x0) * scale) + 2, int((r.y2 - y0) * scale) + 2)
-        cv2.rectangle(out, a, b, FOUND if getattr(r, col.replace(".", "_")) else MISSED, 1, cv2.LINE_AA)
+        thick = 4 if (r.x1, r.y1, r.x2, r.y2) == (target.x1, target.y1, target.x2, target.y2) else 1
+        cv2.rectangle(out, a, b, FOUND if getattr(r, col.replace(".", "_")) else MISSED, thick, cv2.LINE_AA)
     return out
 
 
@@ -160,16 +162,16 @@ def show_cases(cases, columns, df, path, per_row, title):
     d = df.rename(columns=lambda c: c.replace(".", "_"))
     n, k = len(cases), len(columns)
     rows = -(-n // per_row)
-    fig, axes = plt.subplots(rows, per_row * k, figsize=(per_row * k * 1.75, rows * 2.0), squeeze=False)
+    fig, axes = plt.subplots(rows, per_row * k, figsize=(per_row * k * 1.75, rows * 2.1 + 0.4),
+                             squeeze=False, layout="constrained")
     for ax in axes.ravel():
         ax.axis("off")
     for i, c in enumerate(cases.itertuples()):
         for j, (head, img_path, col) in enumerate(columns):
             ax = axes[i // per_row, (i % per_row) * k + j]
-            ax.imshow(crop(img_path(c.image), d[d.image == c.image], col, (c.x1 + c.x2) / 2, (c.y1 + c.y2) / 2))
+            ax.imshow(crop(img_path(c.image), d[d.image == c.image], col, c))
             ax.set_title(f"{i + 1}. {c.altitude}, {c.height:.0f} px\n{head}" if j == 0 else f"\n{head}", fontsize=7)
-    fig.suptitle(title, y=1.0, fontsize=11)
-    fig.tight_layout(pad=0.4)
+    fig.suptitle(title, fontsize=10)
     save_figure(fig, path)
 
 
@@ -212,21 +214,22 @@ def main():
     audit = pd.concat([one_each[one_each.altitude == a].head(8) for a in ("low", "medium", "high")])
     show_cases(audit, [("original", original, "clean"), ("attacked", attacked, "attacked"),
                        ("att. + purified", att_pur, f"attacked_{tag}")], df, fig_dir / "audit_24_images.png",
-               3, f"24 random images, purified at {chosen:.0%} noise. Green = found, red = missed")
+               3, f"24 random images, purified at {chosen:.0%} noise. "
+               "Green = found by the detector, red = missed")
 
     erased = df[(df.bucket == "small") & df["clean"] & ~df[f"clean_{tag}"]]
     rescued = df[(df.bucket == "large") & df["clean"] & ~df["attacked"] & df[f"attacked_{tag}"]]
-    print(f"\nsmall people erased by purification: {len(erased)}; large people recovered: {len(rescued)}")
+    print(f"\nsmall people lost after purification: {len(erased)}; large people recovered: {len(rescued)}")
     pick = lambda d: d.sample(frac=1, random_state=0).drop_duplicates("image").head(3)
     if len(erased):
         show_cases(pick(erased), [("original", original, "clean"), ("clean + purified", clean_pur, f"clean_{tag}")],
                    df, fig_dir / "example_small_erased.png", 3,
-                   f"Small person (centre) erased by purification: 3 random cases of {len(erased)}")
+                   f"Small person (thick box) lost to the detector after purification: 3 random cases of {len(erased)}")
     if len(rescued):
         show_cases(pick(rescued), [("attacked", attacked, "attacked"),
                                    ("att. + purified", att_pur, f"attacked_{tag}")],
                    df, fig_dir / "example_large_recovered.png", 3,
-                   f"Large person (centre) recovered by purification: 3 random cases of {len(rescued)}")
+                   f"Large person (thick box) found again after purification: 3 random cases of {len(rescued)}")
     print("saved to", fig_dir)
 
 
