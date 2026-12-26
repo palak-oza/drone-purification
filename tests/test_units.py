@@ -13,7 +13,7 @@ import pandas as pd
 import torch
 
 from src.attack import eot_pgd, pgd_vanish
-from src.data import size_bucket, to_tensor, to_uint8
+from src.data import load_rgb, save_rgb, size_bucket, to_tensor, to_uint8
 from src.config import check_settings
 from src.metrics import iou_matrix, match_gt, summarise
 from src.data import build_eval_set, read_person_boxes
@@ -103,6 +103,12 @@ def test_visdrone_parsing(tmp_path):
     df = build_eval_set(tmp, {"a": "high"}, {"high": 1}, seed=0, edges=(16, 32))
     assert set(df["altitude"]) == {"high"}
     assert df["bucket"].tolist() == ["small", "large"]
+
+
+def test_save_is_lossless(tmp_path):
+    img = (np.random.default_rng(0).random((40, 50, 3)) * 255).astype(np.uint8)
+    save_rgb(tmp_path / "new" / "a.png", img)
+    assert np.array_equal(load_rgb(tmp_path / "new" / "a.png"), img)
 
 
 def test_uint8_roundtrip():

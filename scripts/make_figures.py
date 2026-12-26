@@ -3,6 +3,7 @@
 Needs the baseline, attack, both sweeps (with --save-images) and EOT to be finished.
 Writes to outputs/figures/. No GPU needed.
 """
+import io
 import sys
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import load_config, p, snapshot_run
-from src.data import load_rgb
+from src.data import load_rgb, write_bytes
 
 SIZES = ["small", "medium", "large"]
 SIZE_LABEL = {"small": "Small (under 16 px)", "medium": "Medium (16-32 px)", "large": "Large (32 px or more)"}
@@ -31,6 +32,13 @@ plt.rcParams.update({"font.size": 11, "text.color": INK, "axes.labelcolor": INK2
                      "ytick.color": INK2, "axes.edgecolor": AXIS, "axes.spines.top": False,
                      "axes.spines.right": False, "axes.grid": True, "grid.color": GRID,
                      "grid.linewidth": 0.8, "axes.axisbelow": True, "savefig.dpi": 160})
+
+
+def save_figure(fig, path: Path) -> None:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight")
+    plt.close(fig)
+    write_bytes(path, buf.getvalue())
 
 
 def load_results(out: Path, levels: list[float]) -> pd.DataFrame:
@@ -80,8 +88,7 @@ def plot_clean(df, levels, path):
     ax.set_title("Recall on clean images after purification, by person size", loc="left", color=INK)
     ax.grid(axis="x", visible=False)
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3, fontsize=9)
-    fig.savefig(path, bbox_inches="tight")
-    plt.close(fig)
+    save_figure(fig, path)
 
 
 def plot_attacked(df, levels, chosen, path):
@@ -100,8 +107,7 @@ def plot_attacked(df, levels, chosen, path):
     fig.legend(handles, labels, frameon=False, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.09))
     fig.suptitle(f"Recall before (0) and after purification; dashed line = chosen level {chosen:.0%}",
                  x=0.07, ha="left", y=1.02)
-    fig.savefig(path, bbox_inches="tight")
-    plt.close(fig)
+    save_figure(fig, path)
 
 
 def table_by_group(df, t) -> pd.DataFrame:
@@ -162,8 +168,7 @@ def show_cases(cases, columns, df, path, per_row, title):
             ax.set_title(f"{i + 1}. {c.altitude}, {c.height:.0f} px\n{head}" if j == 0 else f"\n{head}", fontsize=7)
     fig.suptitle(title, y=1.0, fontsize=11)
     fig.tight_layout(pad=0.4)
-    fig.savefig(path, bbox_inches="tight")
-    plt.close(fig)
+    save_figure(fig, path)
 
 
 def main():

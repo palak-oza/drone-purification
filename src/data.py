@@ -7,6 +7,7 @@ score: 1 = object is evaluated, 0 = ignore.
 """
 from pathlib import Path
 import random
+import time
 
 import cv2
 import numpy as np
@@ -72,11 +73,29 @@ def load_rgb(path: Path) -> np.ndarray:
     return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
 
-def save_rgb(path: Path, rgb: np.ndarray) -> None:
-    """Save an RGB uint8 image losslessly (PNG keeps the attack intact)."""
+def write_bytes(path: Path, data: bytes, tries: int = 5) -> None:
+    """Write a file and check its size. The HPC's shared disk sometimes fails with
+    "Bad address", so try again, and raise if it never works."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(path), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    for attempt in range(tries):
+        try:
+            path.write_bytes(data)
+            if path.stat().st_size == len(data):
+                return
+        except OSError as e:
+            print(f"[write] {path}: {e}, attempt {attempt + 1}")
+        time.sleep(1 + attempt)
+    path.unlink(missing_ok=True)      # never leave half a file for a resumed job to trust
+    raise OSError(f"could not write {path}")
+
+
+def save_rgb(path: Path, rgb: np.ndarray) -> None:
+    """Save an RGB uint8 image losslessly (PNG keeps the attack intact)."""
+    ok, png = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    if not ok:
+        raise ValueError(f"could not encode {path}")
+    write_bytes(path, png.tobytes())
 
 
 def to_tensor(rgb: np.ndarray, device) -> "torch.Tensor":
