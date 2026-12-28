@@ -58,6 +58,23 @@ def load_results(out: Path, levels: list[float]) -> pd.DataFrame:
     return base
 
 
+def save_notebook_data(df: pd.DataFrame, out: Path, fig_dir: Path) -> None:
+    """Compact results for notebooks/final_report.ipynb: found/missed per person, without
+    images or box positions, plus detection counts per condition."""
+    df.drop(columns=KEYS[1:]).to_csv(fig_dir / "per_person.csv", index=False)
+    eot = pd.read_csv(out / "eot/eot_per_box.csv")
+    eot[["image", "height", "bucket", "altitude", "condition", "found"]].to_csv(
+        fig_dir / "per_person_eot.csv", index=False)
+    files = [("clean", 0, "baseline/clean_recall.csv"), ("attacked", 0, "attack/attacked_recall.csv")]
+    rows = [dict(images=kind, t_star=t, **pd.read_csv(out / f).iloc[-1][["det_per_image", "unmatched_per_image"]])
+            for kind, t, f in files]
+    for kind in ("clean", "attacked"):
+        sweep = pd.read_csv(out / f"{kind}_sweep/{kind}_sweep_recall.csv")
+        rows += [dict(images=kind, **r) for r in sweep[sweep.by == "all"][
+            ["t_star", "det_per_image", "unmatched_per_image", "seconds_per_image"]].to_dict("records")]
+    pd.DataFrame(rows).round(3).to_csv(fig_dir / "detections.csv", index=False)
+
+
 def recall_ci(df: pd.DataFrame, col: str, n_boot: int = 1000) -> tuple[float, float, float]:
     """Recall and a 95% interval. Resamples whole images, because people in the same
     image are not independent."""
@@ -181,6 +198,7 @@ def main():
     fig_dir = out / "figures"
     snapshot_run(fig_dir)
     df = load_results(out, levels)
+    save_notebook_data(df, out, fig_dir)
 
     recovered = {t: df[f"attacked_t{t:.2f}"].mean() for t in levels}
     chosen = min(t for t in levels if recovered[t] >= max(recovered.values()) - TOLERANCE)

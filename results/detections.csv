@@ -1,0 +1,13 @@
+images,t_star,det_per_image,unmatched_per_image,seconds_per_image
+clean,0.0,18.03,4.74,
+attacked,0.0,0.0,0.0,
+clean,0.05,17.45,4.71,5.259
+clean,0.1,16.83,5.14,5.228
+clean,0.15,15.44,5.02,5.225
+clean,0.2,13.9,4.93,5.23
+clean,0.3,9.83,4.74,5.225
+attacked,0.05,8.85,1.42,5.253
+attacked,0.1,11.99,2.6,5.228
+attacked,0.15,12.35,3.47,5.225
+attacked,0.2,11.36,3.44,5.229
+attacked,0.3,8.47,3.66,5.225

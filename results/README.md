@@ -34,3 +34,5 @@ Intervals resample whole images.
 | `table1_all_levels.csv` | the same at every noise level |
 | `table2_adaptive_attack.csv` | ordinary vs adaptive attack |
 | `recall_intervals.csv` | recall with 95% intervals, every condition |
+| `per_person.csv`, `per_person_eot.csv` | found or missed, one row per person; read by `notebooks/final_report.ipynb` |
+| `detections.csv` | detections, unmatched detections and seconds per image |
