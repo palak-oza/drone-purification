@@ -10,6 +10,7 @@ size and drone altitude.
 256x256 diffusion model, VisDrone's own boxes and the NDFT altitude labels.
 
 **Results of the full run: [results/README.md](results/README.md).**
+Final report: [notebooks/final_report.ipynb](notebooks/final_report.ipynb) (reads `results/`, no GPU needed).
 
 ## Who owns what
 
